@@ -1,0 +1,236 @@
+/* =====================================
+   TRINOLOTA VILLA
+   Firebase Database & Admin System
+===================================== */
+
+// ১. Firebase Configuration
+const firebaseConfig = {
+  apiKey: "YOUR_FIREBASE_API_KEY",
+  authDomain: "trinolota-villa.firebaseapp.com",
+  projectId: "trinolota-villa",
+  appId: "1:332027492327:web:5464929cdcb1931426af42"
+};
+
+const OWNER_EMAIL = "ahmedsihab472@gmail.com";
+
+// ২. Firebase চালু
+if (!firebase.apps.length) {
+  firebase.initializeApp(firebaseConfig);
+}
+
+const fauth = firebase.auth();
+const fdb = firebase.firestore();
+
+let CAN_EDIT = false;
+let bootStarted = false;
+
+// ৩. Database System
+const DB = {
+  cache: {},
+
+  get(key) {
+    const value = this.cache[key];
+    return Array.isArray(value)
+      ? JSON.parse(JSON.stringify(value))
+      : [];
+  },
+
+  obj(key, defaultValue = {}) {
+    const value = this.cache[key];
+
+    return value && typeof value === "object" &&
+      !Array.isArray(value)
+      ? value
+      : defaultValue;
+  },
+
+  async set(key, value) {
+    if (!CAN_EDIT) {
+      alert("শুধু অ্যাডমিন তথ্য পরিবর্তন করতে পারবেন।");
+      return false;
+    }
+
+    try {
+      const clean = JSON.parse(JSON.stringify(value));
+
+      await fdb.collection("villa")
+        .doc(key)
+        .set({ v: clean });
+
+      this.cache[key] = clean;
+      return true;
+
+    } catch (error) {
+      alert("সেভ হয়নি: " + error.message);
+      return false;
+    }
+  }
+};
+
+// ৪. সব ডেটা লোড
+async function loadAll() {
+  const snapshot = await fdb.collection("villa").get();
+
+  const newCache = {};
+
+  snapshot.forEach(doc => {
+    newCache[doc.id] = doc.data().v;
+  });
+
+  DB.cache = newCache;
+
+  return true;
+}
+
+// ৫. অ্যাডমিন বাটন
+function setAdminBtn() {
+  const button = document.getElementById("logout");
+
+  if (!button) {
+    console.error("logout বাটন পাওয়া যায়নি!");
+    return;
+  }
+
+  button.style.display = "block";
+
+  button.textContent = CAN_EDIT
+    ? "🔒 লগআউট"
+    : "🔑 এডমিন লগইন";
+
+  document.body.classList.toggle(
+    "viewer",
+    !CAN_EDIT
+  );
+}
+
+// ৬. মালিকের কাছে অনুমতির অনুরোধ
+async function checkRequests() {
+  const snapshot = await fdb.collection("access")
+    .where("approved", "==", false)
+    .get();
+
+  for (const doc of snapshot.docs) {
+    const allow = confirm(
+      doc.id + " এডিট করার অনুমতি চায়। অনুমতি দেবেন?"
+    );
+
+    if (allow) {
+      await doc.ref.update({
+        approved: true
+      });
+    } else {
+      await doc.ref.delete();
+    }
+  }
+}
+
+// ৭. অন্য ব্যবহারকারীর অনুমতি যাচাই
+async function hasAccess(email) {
+  const ref = fdb.collection("access").doc(email);
+  const snapshot = await ref.get();
+
+  if (snapshot.exists && snapshot.data().approved === true) {
+    return true;
+  }
+
+  if (!snapshot.exists) {
+    await ref.set({
+      approved: false,
+      email: email,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+  }
+
+  return false;
+}
+
+// ৮. লগইন বাটন
+function setupLoginButton() {
+  const button = document.getElementById("logout");
+
+  if (!button) return;
+
+  button.onclick = async () => {
+    try {
+      if (CAN_EDIT) {
+        await fauth.signOut();
+      } else {
+        const provider = new firebase.auth.GoogleAuthProvider();
+
+        await fauth.signInWithPopup(provider);
+      }
+    } catch (error) {
+      alert("লগইন সমস্যা: " + error.message);
+    }
+  };
+}
+
+// ৯. মূল সিস্টেম চালু
+function cloudBoot() {
+  if (bootStarted) return;
+  bootStarted = true;
+
+  try {
+    if (typeof applyTheme === "function") {
+      applyTheme();
+    }
+
+    const lock = document.getElementById("lock");
+
+    if (lock) {
+      lock.style.display = "none";
+    }
+
+    setupLoginButton();
+
+    fauth.onAuthStateChanged(async user => {
+      CAN_EDIT = false;
+
+      try {
+        const email = user && user.email
+          ? user.email.toLowerCase()
+          : "";
+
+        if (email === OWNER_EMAIL) {
+          CAN_EDIT = true;
+          await checkRequests();
+
+        } else if (email) {
+          CAN_EDIT = await hasAccess(email);
+
+          if (!CAN_EDIT) {
+            alert("আপনার অনুমতির অনুরোধ পাঠানো হয়েছে।");
+            await fauth.signOut();
+            return;
+          }
+        }
+
+        await loadAll();
+
+        setAdminBtn();
+
+        if (typeof start === "function") {
+          await start();
+        } else {
+          console.error("start() ফাংশন পাওয়া যায়নি!");
+        }
+
+      } catch (error) {
+        console.error(error);
+        alert("সিস্টেম চালু করতে সমস্যা: " + error.message);
+      }
+    });
+
+  } catch (error) {
+    console.error(error);
+    alert("Firebase সমস্যা: " + error.message);
+    bootStarted = false;
+  }
+}
+
+// ১০. পেজ লোড হলে সিস্টেম চালু
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", cloudBoot);
+} else {
+  cloudBoot();
+}
