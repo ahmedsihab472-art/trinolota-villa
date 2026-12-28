@@ -633,3 +633,93 @@ if('serviceWorker' in navigator && location.protocol.indexOf('http') === 0){
 }
 
 cloudBoot();
+/* ========== পেজ দেখানো ও মেনু ========== */
+
+const names = {
+  dashboard: 'ড্যাশবোর্ড',
+  members: 'সদস্য',
+  meals: 'মিল লিস্ট',
+  migrate: 'মিল মাইগ্রেশন',
+  payments: 'পেমেন্ট',
+  expenses: 'বাজার',
+  dues: 'বাকি পরিশোধ',
+  cooks: 'রান্নার খরচ',
+  fines: 'জরিমানা',
+  report: 'মাসিক রিপোর্ট'
+};
+
+function show(p) {
+  if (!pages[p]) {
+    console.error('Page not found:', p);
+    return;
+  }
+
+  const title = document.getElementById('title');
+  const main = document.getElementById('main');
+  const sidebar = document.getElementById('sidebar');
+
+  if (!title || !main) {
+    console.error('HTML element missing: title or main');
+    return;
+  }
+
+  cur = p;
+  title.textContent = names[p] || p;
+  main.innerHTML = pages[p]();
+
+  document.querySelectorAll('table.dt').forEach(t => {
+    filt(t.id);
+  });
+
+  if (sidebar) sidebar.classList.remove('open');
+
+  window.scrollTo(0, 0);
+}
+
+function start() {
+  const lock = document.getElementById('lock');
+
+  if (lock) lock.style.display = 'none';
+
+  show('dashboard');
+}
+
+/* ========== মেনু ও সিস্টেম চালু ========== */
+
+function initializeAppUI() {
+  const menuBtn = document.getElementById('menuBtn');
+  const sidebar = document.getElementById('sidebar');
+
+  if (menuBtn && sidebar) {
+    menuBtn.onclick = () => {
+      sidebar.classList.toggle('open');
+    };
+  }
+
+  document.querySelectorAll('#sidebar a[data-page]').forEach(a => {
+    a.onclick = () => {
+      show(a.dataset.page);
+    };
+  });
+
+  if (
+    'serviceWorker' in navigator &&
+    location.protocol.startsWith('http')
+  ) {
+    navigator.serviceWorker
+      .register('sw.js')
+      .catch(error => console.error('SW Error:', error));
+  }
+
+  if (typeof cloudBoot === 'function') {
+    cloudBoot();
+  } else {
+    console.error('cloudBoot function পাওয়া যায়নি!');
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initializeAppUI);
+} else {
+  initializeAppUI();
+}
